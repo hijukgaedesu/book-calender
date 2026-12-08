@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>독서 캘린더</title>
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%232f4bff'/%3E%3Crect x='4' y='9' width='24' height='6' fill='%23ffd23f'/%3E%3Crect x='4' y='18' width='16' height='6' fill='%23ff6b6b'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Anton&family=Oswald:wght@500;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="title">
+      <h1 id="monthTitle">December</h1>
+      <span class="sub"><span id="monthKo">12월</span><span id="yearTitle" class="year">2026</span></span>
+    </div>
+    <div class="controls">
+      <button id="prev" class="btn" aria-label="이전 달">‹</button>
+      <button id="today" class="btn">오늘</button>
+      <button id="next" class="btn" aria-label="다음 달">›</button>
+      <button id="refresh" class="btn">새로고침</button>
+      <button id="openSettings" class="btn solid">설정</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="dow" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+    <div id="grid" class="grid" aria-label="월간 캘린더"></div>
+    <p id="hint" class="hint">빈 날짜를 눌러 책을 추가하고, 색 띠를 끌어 날짜를 옮기고, 띠의 양 끝을 끌어 기간을 바꿔요.</p>
+  </main>
+
+  <!-- 설정 -->
+  <dialog id="settings">
+    <form method="dialog" class="sheet" id="settingsForm">
+      <h2>설정</h2>
+
+      <section>
+        <h3>테마</h3>
+        <div id="themeList" class="themes" role="radiogroup" aria-label="색상 테마"></div>
+      </section>
+
+      <section>
+        <h3>노션</h3>
+        <label>노션 API 키 (Internal Integration Secret)
+          <input id="notionToken" type="password" autocomplete="off" placeholder="ntn_… 또는 secret_…">
+        </label>
+        <p class="note">노션에서 만든 통합(Integration)을 사용할 데이터베이스에 <b>연결(Connections)</b>해야 목록에 나타나요. 서버에 <code>NOTION_TOKEN</code> 환경변수를 넣어 두었다면 비워도 됩니다.</p>
+        <button type="button" id="loadDbs" class="btn solid">데이터베이스 불러오기</button>
+        <div id="dbList" class="dblist" role="radiogroup" aria-label="데이터베이스"></div>
+      </section>
+
+      <section id="mapSection" hidden>
+        <h3>속성 연결</h3>
+        <div class="maps">
+          <label>날짜 <select id="mapDate"></select></label>
+          <label>작가 <select id="mapAuthor"></select></label>
+          <label>장르 <select id="mapGenre"></select></label>
+          <label>띠 색상 저장 <select id="mapColor"></select></label>
+        </div>
+        <p class="note">제목 속성은 자동으로 사용해요. 띠 색상 속성을 고르면 추출한 색을 HEX 값으로 노션에도 저장해요.</p>
+      </section>
+
+      <section>
+        <h3>책 정보</h3>
+        <label>검색 소스
+          <select id="provider">
+            <option value="yes24api">예스24 Open API (API 키)</option>
+            <option value="yes24">예스24 검색 페이지 (키 없이 · 비공식)</option>
+            <option value="aladin">알라딘 (TTB 키)</option>
+          </select>
+        </label>
+        <label id="yes24ApiWrap">예스24 API 키 (X-Api-Key)
+          <input id="yes24Key" type="password" autocomplete="off" placeholder="yk_live_…">
+        </label>
+        <p class="note" id="yes24Note">키는 <a href="https://developers.yes24.com/docs/apikey" target="_blank" rel="noopener">예스24 Developers</a>에서 발급받은 본인 키를 사용하세요. 검색 응답에 장르가 없어서, 장르는 책을 고를 때 예스24 상품 페이지에서 보완하고 직접 수정할 수도 있어요.</p>
+        <label id="aladinWrap" hidden>알라딘 TTB 키
+          <input id="aladinKey" type="password" autocomplete="off" placeholder="ttb…">
+        </label>
+      </section>
+
+      <div class="actions">
+        <button value="cancel" class="btn">닫기</button>
+        <button type="button" id="saveSettings" class="btn solid">저장하고 불러오기</button>
+      </div>
+      <p id="settingsMsg" class="msg" role="status"></p>
+    </form>
+  </dialog>
+
+  <!-- 책 추가 -->
+  <dialog id="addDlg">
+    <form method="dialog" class="sheet" onsubmit="return false">
+      <h2>책 추가</h2>
+      <div class="searchrow">
+        <input id="bookQuery" type="search" placeholder="책 제목을 검색하세요">
+        <button type="button" id="bookSearch" class="btn solid">검색</button>
+      </div>
+      <div id="bookResults" class="results"></div>
+
+      <div id="picked" class="picked" hidden>
+        <img id="pickedCover" alt="">
+        <div class="pickedInfo">
+          <strong id="pickedTitle"></strong>
+          <span id="pickedMeta"></span>
+          <div class="swatchrow"><i id="pickedSwatch" class="swatch"></i><span id="pickedHex"></span></div>
+          <label class="genreEdit">장르 <input id="addGenre" placeholder="장르 (직접 수정 가능)"></label>
+          <div class="dates">
+            <label>시작 <input type="date" id="addStart"></label>
+            <label>끝 <input type="date" id="addEnd"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button value="cancel" class="btn">닫기</button>
+        <button type="button" id="addConfirm" class="btn solid" disabled>노션에 추가</button>
+      </div>
+      <p id="addMsg" class="msg" role="status"></p>
+    </form>
+  </dialog>
+
+  <!-- 상세 -->
+  <dialog id="detailDlg">
+    <form method="dialog" class="sheet">
+      <div id="detailBody"></div>
+      <div class="actions">
+        <a id="detailLink" class="btn solid" target="_blank" rel="noopener">노션에서 열기</a>
+        <button value="cancel" class="btn">닫기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
